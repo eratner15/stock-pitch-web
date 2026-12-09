@@ -61,6 +61,8 @@ interface Env {
   ANTHROPIC_API_KEY: string;
   OPENAI_API_KEY: string;
   ADMIN_KEY?: string;
+  /** Site-wide paid generations per UTC day on /generate (default 40). */
+  GENERATE_DAILY_CAP?: string;
   FMP_API_KEY?: string;
   SESSION_SECRET?: string;
   // MailChannels email
@@ -156,6 +158,10 @@ app.get('/research-single', async (c) => {
 // AGENT — invoke the Think-based Research Agent for a ticker
 // ==========================================================================
 app.post('/api/agent/research', async (c) => {
+  // Each call runs a Claude agent loop (8,192 tokens per turn). It was open to
+  // anyone with no limit (Dec 10 2026). Now: signed-in user or ADMIN_KEY only.
+  const isAdmin = !!c.env.ADMIN_KEY && c.req.header('x-admin-key') === c.env.ADMIN_KEY;
+  if (!isAdmin && !c.get('user')) return c.json({ error: 'Unauthorized' }, 401);
   const body = await c.req.json().catch(() => ({} as any));
   const ticker = sanitizeTicker(String(body.ticker || ''));
   if (!ticker) return c.json({ error: 'ticker required' }, 400);
@@ -1233,6 +1239,12 @@ app.post('/generate', async (c) => {
   if (!isAdmin) {
     const limit = await checkRateLimit(c.env.REQUESTS, `portal:ip:${ip}`, 100, 3600);
     if (!limit.allowed) return c.json({ error: 'Too many portal generations from this network. Try again in an hour.' }, 429);
+    // Site-wide daily cap on paid generations (Dec 10 2026). The per-IP limit
+    // alone let any number of networks spend without bound.
+    const cap = Number.parseInt(String(c.env.GENERATE_DAILY_CAP ?? '40'), 10);
+    const day = new Date().toISOString().slice(0, 10);
+    const global = await checkRateLimit(c.env.REQUESTS, `portal:global:${day}`, Number.isFinite(cap) ? cap : 40, 86400);
+    if (!global.allowed) return c.json({ error: 'The daily research limit is reached. Try again tomorrow.' }, 429);
   }
 
   // Lock entry price at submit time

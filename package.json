@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "test": "node test/model-gates.test.mjs"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^3.0.69",
